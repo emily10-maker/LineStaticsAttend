@@ -1,2 +1,352 @@
-const LIFF_ID = '2013505464-iTmNOIp9';
-const API_URL = 'https://script.google.com/macros/s/AKfycby9ghP6Hy6FMuITHTC03ae6HMG4-ndL77yYXPJ1y5ZIu_SNnsQi0mhSm83IyX2B-WqI/exec';
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>出席回覆</title>
+<script>
+  // ===== 只要改這兩行 =====
+  const LIFF_ID = '2013505464-iTmNOIp9';
+  const API_URL = 'https://script.google.com/macros/s/AKfycby9ghP6Hy6FMuITHTC03ae6HMG4-ndL77yYXPJ1y5ZIu_SNnsQi0mhSm83IyX2B-WqI/exec';
+</script>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<style>
+  :root { --ink:#17302b; --quiet:#58706a; --line:#cfdcd8; --bg:#f3f7f5; --card:#fff; --main:#0b6b57; --soft:#e0f2ee; --bad:#a83232; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif; }
+  main { max-width:480px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:22px; line-height:1.35; margin:0 0 6px; overflow-wrap:anywhere; }
+  h2 { font-size:17px; margin:28px 0 10px; }
+  p { margin:0 0 12px; }
+  .quiet { color:var(--quiet); font-size:14px; }
+  .event { background:var(--soft); border-radius:12px; padding:16px; margin-bottom:20px; }
+  .event p { margin:0; }
+  fieldset { border:0; padding:0; margin:0 0 20px; min-width:0; }
+  legend, .label { font-weight:600; padding:0; margin:0 0 8px; display:block; overflow-wrap:anywhere; }
+  .choices { display:flex; flex-wrap:wrap; gap:8px; }
+  .choices label { flex:1 1 96px; position:relative; }
+  .choices input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
+  .choices span { display:block; text-align:center; padding:11px 8px; border:1px solid var(--line); border-radius:10px; background:var(--card); }
+  .choices input:checked + span { background:var(--main); border-color:var(--main); color:#fff; font-weight:600; }
+  .choices input:focus-visible + span { outline:3px solid #7cc4b3; outline-offset:2px; }
+  input[type=text], textarea { width:100%; font:inherit; color:inherit; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--card); }
+  textarea { min-height:76px; resize:vertical; }
+  button { width:100%; font:inherit; font-weight:600; padding:13px; border-radius:10px; border:1px solid var(--main); background:var(--main); color:#fff; cursor:pointer; margin-top:8px; }
+  button.second { background:transparent; color:var(--main); }
+  button:disabled { opacity:.55; cursor:default; }
+  .person { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .person input[type=text] { margin-top:8px; }
+  .person legend { float:left; width:100%; }
+  .person .choices { clear:both; }
+  button + .quiet { margin-top:12px; }
+  a { color:var(--main); }
+  .error { color:var(--bad); min-height:1.6em; margin:10px 0 0; }
+  .preview { background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; margin:0 auto 16px; max-width:300px; }
+  .preview .top { background:var(--main); color:#fff; padding:16px; font-size:19px; font-weight:700; overflow-wrap:anywhere; }
+  .preview .mid { padding:16px; }
+  .preview .fake { margin-top:14px; background:var(--main); color:#fff; border-radius:8px; text-align:center; padding:9px; font-weight:600; }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"><p>載入中…</p></main>
+<script>
+const app = document.getElementById('app');
+const MESSAGES = {
+  no_event: '找不到這場活動，請向主辦人確認連結。',
+  not_found: '名單上沒有這個名字，請確認是否打全名。',
+  ambiguous: '名單上有同名同組的人，請聯絡主辦人。',
+  taken: '這個名字已經有人用了。如果是你本人，請聯絡主辦人重新設定。',
+  closed: '已經過了截止時間，如需修改請聯絡主辦人。',
+  not_target: '這場活動不需要你填寫。',
+  not_allowed: '負責的名單有變動，請重新打開連結。',
+  missing_answer: '還有必填的題目沒有回答。',
+  busy: '現在比較多人在填，請過幾秒再試一次。',
+  bad_token: '登入已過期，請關掉這個畫面，再從 LINE 點一次連結。',
+  network: '連線失敗，請檢查網路後再試一次。',
+  server_error: '系統出了問題，請稍後再試，或聯絡主辦人。'
+};
+
+/* 所有文字都用 textContent 放進畫面，使用者填的內容不會被當成程式碼 */
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') node.className = v;
+    else if (k in node) node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children.filter(c => c !== null && c !== undefined));
+  return node;
+}
+const show = (...nodes) => { app.replaceChildren(...nodes.filter(Boolean)); window.scrollTo(0, 0); };
+const message = (title, text) => show(el('h1', {}, title), el('p', {}, text || ''));
+const explain = code => MESSAGES[code] || MESSAGES.server_error;
+
+async function call(action, data) {
+  let body;
+  try {
+    // text/plain 可避免瀏覽器先送 Apps Script 不支援的預檢請求
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, event: eventCode, ...data })
+    });
+    body = await res.json();
+  } catch (e) {
+    throw new Error('network');
+  }
+  if (!body.ok) throw new Error(body.error);
+  return body.data;
+}
+const callAsMe = (action, data) => call(action, { idToken: liff.getIDToken(), ...data });
+
+async function busy(button, errorBox, work) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = '處理中…';
+  errorBox.textContent = '';
+  try {
+    await work();
+  } catch (e) {
+    errorBox.textContent = explain(e.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+function eventBox(ev) {
+  return el('div', { class: 'event' },
+    el('h1', {}, ev.title),
+    el('p', {}, ev.date + (ev.place ? '　' + ev.place : '')),
+    el('p', { class: 'quiet' }, '請在 ' + ev.deadline + ' 前回覆'));
+}
+
+let groupSerial = 0;
+function choices(options, selected, multiple) {
+  const name = 'g' + (++groupSerial);
+  const box = el('div', { class: 'choices' });
+  options.forEach(o => box.append(el('label', {},
+    el('input', { type: multiple ? 'checkbox' : 'radio', name, value: o, checked: [].concat(selected || []).includes(o) }),
+    el('span', {}, o))));
+  box.read = () => {
+    const picked = [...box.querySelectorAll('input:checked')].map(i => i.value);
+    return multiple ? picked : picked[0] || '';
+  };
+  return box;
+}
+
+/* ---------- 填寫畫面 ---------- */
+
+function route(data) {
+  if (data.state === 'unbound') return askName(data.event);
+  if (data.state === 'not_target') return message(data.name + '，你好', MESSAGES.not_target);
+  if (data.event.closed) return message('已經截止', MESSAGES.closed);
+  showForm(data);
+}
+
+function askName(ev, group, name) {
+  const input = el('input', { type: 'text', id: 'name', autocomplete: 'name', value: name || '', maxLength: 40 });
+  const error = el('p', { class: 'error', role: 'alert' });
+  const next = el('button', { type: 'submit' }, '下一步');
+  const form = el('form', { noValidate: true },
+    el('label', { class: 'label', htmlFor: 'name' }, '請輸入你的姓名'),
+    input, error, next,
+    el('p', { class: 'quiet' }, '只有第一次需要輸入。系統會記錄你的姓名和 LINE 使用者 ID，只用來統計出席。'));
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (!input.value.trim()) { error.textContent = '請先輸入姓名'; input.focus(); return; }
+    busy(next, error, async () => checkName(ev, input.value, ''));
+  };
+  show(eventBox(ev), form);
+}
+
+async function checkName(ev, name, group) {
+  const data = await callAsMe('bind', { name, group });
+  if (data.state === 'need_group') return askGroup(ev, name, data.groups);
+  if (data.state === 'confirm') return confirmName(ev, name, group, data);
+  route(data);
+}
+
+function askGroup(ev, name, groups) {
+  const error = el('p', { class: 'error', role: 'alert' });
+  show(eventBox(ev), el('h2', {}, '有同名的人，你是哪一組？'),
+    ...groups.map(g => {
+      const b = el('button', { type: 'button', class: 'second' }, g || '沒有組別');
+      b.onclick = () => busy(b, error, () => checkName(ev, name, g));
+      return b;
+    }), error);
+}
+
+function confirmName(ev, name, group, who) {
+  const error = el('p', { class: 'error', role: 'alert' });
+  const yes = el('button', { type: 'button' }, '是，開始填寫');
+  const no = el('button', { type: 'button', class: 'second' }, '不是，重新輸入');
+  yes.onclick = () => busy(yes, error, async () => route(await callAsMe('bind', { name, group, confirm: true })));
+  no.onclick = () => askName(ev, '', name);
+  show(eventBox(ev), el('h2', {}, '你是「' + (who.group ? who.group + ' ' : '') + who.name + '」嗎？'), yes, no, error);
+}
+
+function showForm(data) {
+  const error = el('p', { class: 'error', role: 'alert' });
+  const send = el('button', { type: 'submit' }, '送出');
+  const parts = [eventBox(data.event), el('p', {}, data.name + '，你好')];
+  let status = null;
+  const fields = [];
+
+  if (data.self) {
+    if (data.self.status) parts.push(el('p', { class: 'quiet' }, '你已回覆：' + data.self.status + '。要修改的話，改好再送出一次。'));
+    status = choices(['出席', '請假'], data.self.status);
+    parts.push(el('fieldset', {}, el('legend', {}, '你會來嗎？'), status));
+    data.self.questions.forEach(q => {
+      const old = data.self.answers[q.label];
+      const title = q.label + (q.required ? '（必填）' : '');
+      let control, box;
+      if (q.type === '單選' || q.type === '多選') {
+        control = choices(q.options, old, q.type === '多選');
+        box = el('fieldset', {}, el('legend', {}, title), control);
+      } else {
+        const input = el('textarea', { maxLength: 300, value: old || '', 'aria-label': title });
+        control = { read: () => input.value.trim() };
+        box = el('fieldset', {}, el('legend', {}, title), input);
+      }
+      fields.push({ q, control, box });
+      parts.push(box);
+    });
+  }
+
+  const sync = () => fields.forEach(f => { f.box.hidden = !status.read() || (f.q.when && f.q.when !== status.read()); });
+  if (status) { status.addEventListener('change', sync); sync(); }
+
+  const people = data.others.map(o => {
+    const pick = choices(['出席', '請假', '還沒問到'], o.status);
+    const note = el('input', { type: 'text', value: o.note, maxLength: 300, placeholder: '備註（可不填）', 'aria-label': o.name + '的備註' });
+    return { o, pick, note, box: el('fieldset', { class: 'person' }, el('legend', {}, o.name), pick, note) };
+  });
+  if (people.length) parts.push(el('h2', {}, '你幫忙問的人'), ...people.map(p => p.box));
+
+  const form = el('form', { noValidate: true }, ...parts, error, send);
+  form.onsubmit = e => {
+    e.preventDefault();
+    const body = { others: [] };
+    if (status) {
+      if (!status.read()) { error.textContent = '請先選擇自己出席或請假'; return; }
+      const answers = {};
+      for (const f of fields) {
+        if (f.box.hidden) continue;
+        const v = f.control.read();
+        if (f.q.required && !v.length) { error.textContent = '請回答「' + f.q.label + '」'; return; }
+        answers[f.q.label] = v;
+      }
+      body.self = { status: status.read(), answers };
+    }
+    // 只送出有改過的人，避免蓋掉對方自己剛填的回覆
+    for (const p of people) {
+      const now = p.pick.read(), note = p.note.value.trim();
+      if (now === p.o.status && note === p.o.note) continue;
+      if (!now) { error.textContent = '請選擇' + p.o.name + '的狀況'; return; }
+      body.others.push({ id: p.o.id, status: now, note });
+    }
+    if (!body.self && !body.others.length) { error.textContent = '還沒有任何變更'; return; }
+    busy(send, error, async () => done(await callAsMe('submit', body)));
+  };
+  show(form);
+}
+
+function done(data) {
+  const again = el('button', { type: 'button', class: 'second' }, '修改回覆');
+  again.onclick = () => route(data);
+  const left = data.others.filter(o => o.status !== '出席' && o.status !== '請假').map(o => o.name);
+  const close = liff.isInClient() ? el('button', { type: 'button' }, '關閉') : null;
+  if (close) close.onclick = () => liff.closeWindow();
+  show(el('h1', {}, '已收到你的回覆'),
+    data.self && data.self.status ? el('p', {}, data.event.title + '：' + data.self.status) : null,
+    left.length ? el('p', {}, '還沒回報：' + left.join('、') + '。問到後再打開同一張卡片填寫就好。') : null,
+    el('p', { class: 'quiet' }, data.event.deadline + ' 前都可以修改。'), close, again);
+}
+
+/* ---------- 分享畫面 ---------- */
+
+function fillUrl() { return 'https://liff.line.me/' + LIFF_ID + '?e=' + encodeURIComponent(eventCode); }
+
+function flexCard(ev) {
+  const line = (label, value) => ({
+    type: 'box', layout: 'baseline', spacing: 'md', contents: [
+      { type: 'text', text: label, size: 'sm', color: '#58706A', flex: 2 },
+      { type: 'text', text: value, size: 'sm', color: '#17302B', flex: 6, wrap: true }
+    ]
+  });
+  return {
+    type: 'flex',
+    altText: (ev.title + '：請在 ' + ev.deadline + ' 前回覆').slice(0, 400),
+    contents: {
+      type: 'bubble',
+      header: { type: 'box', layout: 'vertical', backgroundColor: '#0B6B57', paddingAll: '16px',
+        contents: [{ type: 'text', text: ev.title, color: '#FFFFFF', weight: 'bold', size: 'xl', wrap: true }] },
+      body: { type: 'box', layout: 'vertical', spacing: 'md',
+        contents: [line('時間', ev.date), ...(ev.place ? [line('地點', ev.place)] : []), line('回覆期限', ev.deadline)] },
+      footer: { type: 'box', layout: 'vertical',
+        contents: [{ type: 'button', style: 'primary', color: '#0B6B57', action: { type: 'uri', label: '立即填寫', uri: fillUrl() } }] }
+    }
+  };
+}
+
+function showShare(ev) {
+  if (ev.closed) return message('已經截止', '這場活動不能再收回覆。要重新開放，請在試算表改截止時間。');
+  const row = (a, b) => el('p', {}, el('span', { class: 'quiet' }, a + '　'), b);
+  const note = el('p', { class: 'error', role: 'alert' });
+  const send = el('button', { type: 'button' }, '傳給好友');
+  const plain = 'https://line.me/R/share?text=' + encodeURIComponent(
+    ev.title + '\n' + ev.date + (ev.place ? ' ' + ev.place : '') + '\n請在 ' + ev.deadline + ' 前回覆：\n' + fillUrl());
+  send.onclick = async () => {
+    note.textContent = '';
+    try {
+      const result = await liff.shareTargetPicker([flexCard(ev)], { isMultiple: true });
+      if (result) message('卡片已送出', '到試算表的「進度」分頁，就能看到誰還沒回覆。');
+    } catch (e) {
+      note.textContent = '卡片傳送失敗，請改用下面的文字連結。';
+    }
+  };
+  const canPick = liff.isApiAvailable('shareTargetPicker');
+  show(el('h2', { style: 'margin-top:0' }, '卡片預覽'),
+    el('div', { class: 'preview' }, el('div', { class: 'top' }, ev.title),
+      el('div', { class: 'mid' }, row('時間', ev.date), ev.place ? row('地點', ev.place) : null, row('回覆期限', ev.deadline),
+        el('div', { class: 'fake' }, '立即填寫'))),
+    canPick ? send : el('p', {}, '現在不能傳送卡片，請更新 LINE，並確認已啟用 shareTargetPicker。'),
+    note, el('p', {}, el('a', { href: plain }, '改用文字連結傳送')));
+}
+
+/* ---------- 啟動 ---------- */
+
+let eventCode = '';
+(async () => {
+  if (!/^\d+-\w+$/.test(LIFF_ID) || !/^https:/.test(API_URL)) {
+    return message('還沒設定完成', '請在 index.html 填入 LIFF ID 和 Apps Script 網址。');
+  }
+  try {
+    await liff.init({ liffId: LIFF_ID });
+  } catch (e) {
+    console.error(e);
+    return message('無法開啟', '請從 LINE 重新點一次連結。');
+  }
+  // LIFF 會在 init 完成後，才把網址參數還原
+  const query = new URLSearchParams(location.search);
+  eventCode = query.get('e') || '';
+  if (!eventCode) return message('連結不完整', '請重新點主辦人傳給你的卡片。');
+  if (!liff.isLoggedIn()) return liff.login({ redirectUri: location.href });
+
+  try {
+    if (query.get('m') === 'share') showShare(await call('event'));
+    else route(await callAsMe('form'));
+  } catch (e) {
+    if (e.message === 'bad_token' && !liff.isInClient() && !sessionStorage.getItem('relogin')) {
+      sessionStorage.setItem('relogin', '1');
+      liff.logout();
+      return liff.login({ redirectUri: location.href });
+    }
+    message('無法開啟', explain(e.message));
+  }
+})();
+</script>
+</body>
+</html>
